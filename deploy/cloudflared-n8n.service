@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Tunnel for n8n
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/n8n/start-cloudflared.sh
+ExecStop=/usr/bin/pkill -f cloudflared
+User=root
+
+[Install]
+WantedBy=multi-user.target

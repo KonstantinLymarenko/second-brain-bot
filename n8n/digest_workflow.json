@@ -1,0 +1,249 @@
+{
+  "updatedAt": "2026-04-16T05:37:35.542Z",
+  "createdAt": "2026-04-15T16:44:12.238Z",
+  "id": "IWU5nD2f26i30iYF",
+  "name": "Job Intelligence Digest",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "s1",
+      "name": "Every Day 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Get Job Digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://VAULT_API_HOST:8080/jobs/digest",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"bot_token\": \"YOUR_BOT_TOKEN\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "jsCode": "\nconst msgs = $input.item.json.messages || [];\nconst BOT_TOKEN = 'YOUR_BOT_TOKEN';\nconst OWNER = YOUR_OWNER_ID;\n\nfor (const text of msgs) {\n  const req = {\n    method: 'POST',\n    url: 'https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ chat_id: OWNER, text, parse_mode: 'HTML' })\n  };\n  // Use built-in fetch (available in n8n task runner)\n  await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });\n}\nreturn [{ json: { sent: msgs.length } }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "Every Day 9am": {
+      "main": [
+        [
+          {
+            "node": "Get Job Digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Job Digest": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "staticData": {
+    "node:Every Day 9am": {
+      "recurrenceRules": []
+    }
+  },
+  "meta": null,
+  "pinData": null,
+  "versionId": "be72fad8-b70c-4c79-abe9-83ef9566b5c8",
+  "activeVersionId": "be72fad8-b70c-4c79-abe9-83ef9566b5c8",
+  "versionCounter": 10,
+  "triggerCount": 1,
+  "shared": [
+    {
+      "updatedAt": "2026-04-15T16:44:12.240Z",
+      "createdAt": "2026-04-15T16:44:12.240Z",
+      "role": "workflow:owner",
+      "workflowId": "IWU5nD2f26i30iYF",
+      "projectId": "E3uR6ZVSX86ebCAv",
+      "project": {
+        "updatedAt": "2026-04-14T09:54:16.844Z",
+        "createdAt": "2026-04-14T09:43:50.566Z",
+        "id": "E3uR6ZVSX86ebCAv",
+        "name": "Kostiantyn Lymarenko <ossygreen@proton.me>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "creatorId": "5bb677d2-9683-46dc-8341-957cb78a317a"
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-04-16T05:37:35.543Z",
+    "createdAt": "2026-04-16T05:37:35.543Z",
+    "versionId": "be72fad8-b70c-4c79-abe9-83ef9566b5c8",
+    "workflowId": "IWU5nD2f26i30iYF",
+    "nodes": [
+      {
+        "id": "s1",
+        "name": "Every Day 9am",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          200,
+          300
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "cronExpression",
+                "expression": "0 9 * * *"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "h1",
+        "name": "Get Job Digest",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          440,
+          300
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "http://VAULT_API_HOST:8080/jobs/digest",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "{\"bot_token\": \"YOUR_BOT_TOKEN\"}",
+          "options": {
+            "response": {
+              "response": {
+                "responseFormat": "json"
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "c1",
+        "name": "Send to Telegram",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          680,
+          300
+        ],
+        "parameters": {
+          "jsCode": "\nconst msgs = $input.item.json.messages || [];\nconst BOT_TOKEN = 'YOUR_BOT_TOKEN';\nconst OWNER = YOUR_OWNER_ID;\n\nfor (const text of msgs) {\n  const req = {\n    method: 'POST',\n    url: 'https://api.telegram.org/bot' + BOT_TOKEN + '/sendMessage',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ chat_id: OWNER, text, parse_mode: 'HTML' })\n  };\n  // Use built-in fetch (available in n8n task runner)\n  await fetch(req.url, { method: req.method, headers: req.headers, body: req.body });\n}\nreturn [{ json: { sent: msgs.length } }];\n"
+        }
+      }
+    ],
+    "connections": {
+      "Every Day 9am": {
+        "main": [
+          [
+            {
+              "node": "Get Job Digest",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Get Job Digest": {
+        "main": [
+          [
+            {
+              "node": "Send to Telegram",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "authors": "Kostiantyn Lymarenko",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "createdAt": "2026-04-16T05:37:35.585Z",
+        "id": 19,
+        "workflowId": "IWU5nD2f26i30iYF",
+        "versionId": "be72fad8-b70c-4c79-abe9-83ef9566b5c8",
+        "event": "activated",
+        "userId": "5bb677d2-9683-46dc-8341-957cb78a317a"
+      }
+    ]
+  }
+}

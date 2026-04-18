@@ -1,0 +1,1055 @@
+{
+  "updatedAt": "2026-04-17T15:54:47.324Z",
+  "createdAt": "2026-04-14T15:29:29.321Z",
+  "id": "hlW4jKMn2vEi9M79",
+  "name": "Second Brain Bot",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "t1",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        208,
+        304
+      ],
+      "webhookId": "5777b2db-a9ef-487d-90d7-7225b63a2afa",
+      "credentials": {
+        "telegramApi": {
+          "id": "UE8skHzzo6RkfSUg",
+          "name": "Vault Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst upd = $input.item.json;\nconst sd = $getWorkflowStaticData('global');\nconst OWNER = YOUR_OWNER_ID;\n\nif (upd.callback_query) {\n  const cb = upd.callback_query;\n  const parts = cb.data.split('_');\n  const action = parts[0];\n  const cbUid = parseInt(parts[1]);\n  const cid = cb.message.chat.id;\n  const allowed = sd.approvedUsers || [OWNER];\n\n  if (action === 'approve') {\n    if (!allowed.includes(cbUid)) { allowed.push(cbUid); sd.approvedUsers = allowed; }\n    return [{ json: { type: 'callback', action, uid: cbUid, cbId: cb.id, chatId: cid } }];\n  }\n  if (action === 'apply') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'apply', jobN: parseInt(parts[2]), cbId: cb.id, txt:'apply' } }];\n  }\n  if (action === 'confirm') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'send_adapted', jobN: parseInt(parts[2]), cbId: cb.id, txt:'confirm' } }];\n  }\n  if (action === 'email') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'send_email', jobN: parseInt(parts[2]), cbId: cb.id, txt:'email' } }];\n  }\n  if (action === 'fill') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'fill', jobN: parseInt(parts[2]), cbId: cb.id, txt:'fill' } }];\n  }\n  if (action === 'mark') {\n    // mark_uid_N_Status\n    const jobN = parts[2];\n    const status = parts[3] || 'Applied';\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'mark_applied', jobN, status, txt:'mark' } }];\n  }\n  if (action === 'cancel') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'prompt', reply:'❌ Cancelled.', txt:'cancel' } }];\n  }\n  return [{ json: { type: 'callback', action, uid: cbUid, cbId: cb.id, chatId: cid } }];\n}\n\nif (!upd.message) return [{ json: { type: 'skip' } }];\n\nconst m = upd.message;\nconst allowed = sd.approvedUsers || [OWNER];\nconst access = allowed.includes(m.from.id) ? 'yes' : 'no';\nconst uid = m.from.id;\nconst cid = m.chat.id;\nconst fn = m.from.first_name || '';\nconst un = m.from.username || '';\n\nfunction setState(val) {\n  if (!sd.userState) sd.userState = {};\n  sd.userState[uid] = typeof val === 'string' ? { cmd: val } : val;\n}\nfunction clearState() {\n  if (sd.userState && sd.userState[uid]) delete sd.userState[uid];\n}\nfunction getState() {\n  return (sd.userState || {})[uid] || null;\n}\n\nif (m.document) {\n  const doc = m.document;\n  const fname = (doc.file_name || '').toLowerCase();\n  const state = getState();\n  const supported = ['application/pdf',\n    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',\n    'application/msword',\n    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',\n    'application/vnd.ms-excel', 'text/plain'];\n  const isCV = (state && state.cmd === 'cv') || fname.includes('cv') || fname.includes('resume') || fname.includes('\\u0440\\u0435\\u0437\\u044e\\u043c\\u0435');\n  if (isCV) {\n    clearState();\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'save_cv',\n      file_id: doc.file_id, file_name: doc.file_name||'cv.pdf', mime_type: doc.mime_type } }];\n  }\n  if (!supported.includes(doc.mime_type)) {\n    return [{ json: { type:'message', access, uid, cid, fn, un,\n      cmd:'prompt', reply:'⚠️ Unsupported file type. Supported: PDF, DOCX, XLSX, TXT' } }];\n  }\n  clearState();\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'upload_tg',\n    file_id: doc.file_id, file_name: doc.file_name||'document', mime_type: doc.mime_type } }];\n}\n\nif (!m.text) return [{ json: { type: 'skip' } }];\nconst txt = m.text.trim();\n\nconst state = getState();\nif (state && !txt.startsWith('/')) {\n  const cmd = state.cmd;\n  if (cmd === 'note') {\n    clearState();\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'note', content:txt, txt } }];\n  }\n  if (cmd === 'jobs_format') {\n    clearState();\n    const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(txt) ? 'uk' : 'en';\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'jobs', query:txt, lang, uid, has_cv:true, txt } }];\n  }\n  if (cmd === 'jobs') {\n    clearState();\n    const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(txt) ? 'uk' : 'en';\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'jobs', query:txt, lang, uid, has_cv:false, txt } }];\n  }\n  if (cmd === 'research') {\n    clearState();\n    const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(txt) ? 'uk' : 'en';\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'research', topic:txt, lang, txt } }];\n  }\n  if (cmd === 'web') { clearState(); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'web', url:txt, txt } }]; }\n  if (cmd === 'ask') { clearState(); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'ask', query:txt, txt } }]; }\n  if (cmd === 'email_recruiter') {\n    const jobN = state.jobN;\n    clearState();\n    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(txt)) {\n      setState({ cmd: 'email_recruiter', jobN });\n      return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'❌ Invalid email. Try again:' } }];\n    }\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'send_email', recruiter_email:txt, job_n:jobN, txt } }];\n  }\n}\n\nconst gdocMatch = txt.match(/https:\\/\\/docs\\.google\\.com\\/(document|spreadsheets)\\/d\\/([a-zA-Z0-9_-]+)/);\nif (gdocMatch) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'gdoc', url:gdocMatch[0], txt } }];\n\nif (txt.startsWith('/note ') || txt.startsWith('/note\\n'))\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'note', content:txt.slice(6).trim(), txt } }];\nif (txt === '/note') { setState('note'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'📝 Send me your note:' } }]; }\n\nif (txt === '/cv') { setState('cv'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'📄 Send your CV file (PDF or DOCX).' } }]; }\n\nif (txt.startsWith('/jobs ') || txt.startsWith('/jobs\\n')) {\n  const jobQuery = txt.slice(6).trim();\n  const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(jobQuery) ? 'uk' : 'en';\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'jobs', query:jobQuery, lang, uid, has_cv:false, txt } }];\n}\nif (txt === '/jobs') {\n  setState({ cmd: 'jobs_format' });\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'💼 Work format?\\n\\n• remote\\n• hybrid\\n• onsite\\n• any' } }];\n}\n\nif (txt.startsWith('/research ') || txt.startsWith('/research\\n')) {\n  const topic = txt.slice(10).trim();\n  const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(topic) ? 'uk' : 'en';\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'research', topic, lang, txt } }];\n}\nif (txt === '/research') { setState('research'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'🔍 What topic should I research?' } }]; }\n\nif (txt.startsWith('/web ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'web', url:txt.slice(5).trim(), txt } }];\nif (txt === '/web') { setState('web'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'🌐 Send me the URL to save:' } }]; }\n\nif (txt.startsWith('/ask ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'ask', query:txt.slice(5).trim(), txt } }];\nif (txt === '/ask') { setState('ask'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'💬 What would you like to know?' } }]; }\n\nif (txt.startsWith('/email ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'save_email', email:txt.slice(7).trim(), txt } }];\nif (txt === '/email') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'📧 /email your@gmail.com' } }];\n\n// /applied #3 or /applied #3 Interview\nif (txt.startsWith('/applied')) {\n  const parts = txt.slice(8).trim().split(' ');\n  const jobN = (parts[0] || '').replace('#','');\n  const status = parts[1] || 'Applied';\n  if (!jobN) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'Usage: /applied #3\\nor: /applied #3 Interview' } }];\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'mark_applied', jobN, status, txt } }];\n}\n\n// /tracker\nif (txt === '/tracker') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'tracker', txt } }];\n\n// /fill #3 — form fill guide\nif (txt.startsWith('/fill')) {\n  const jobN = txt.slice(5).trim().replace('#','');\n  if (!jobN) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'Usage: /fill #3' } }];\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'fill', jobN, txt } }];\n}\n\n// /reset_seen — clear seen companies for deduplication\nif (txt === '/reset_seen') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'reset_seen', txt } }];\n\nif (txt === '/index') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'index', txt } }];\n\nif (txt.startsWith('/private ') || txt.startsWith('/private\\n')) {\n  const rest = txt.slice(9).trim();\n  if (rest.startsWith('list ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'private_list', password:rest.slice(5).trim(), txt } }];\n  if (rest.startsWith('read ')) {\n    const p2 = rest.slice(5).trim().split(' ');\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'private_read', password:p2[0], n:parseInt(p2[1])||1, txt } }];\n  }\n  const ci = rest.indexOf(':');\n  if (ci !== -1) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'private_save', password:rest.slice(0,ci).trim(), content:rest.slice(ci+1).trim(), txt } }];\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'🔒 /private <pw>: <text>' } }];\n}\n\nif (txt === '/start' || txt === '/help') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'help', txt } }];\n\nreturn [{ json: { type:'message', access, uid, cid, fn, un, cmd:'ask', query:txt, txt } }];\n"
+      },
+      "id": "r1",
+      "name": "Route",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.type }}",
+              "value2": "message"
+            }
+          ]
+        }
+      },
+      "id": "i1",
+      "name": "IF Message",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        640,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.access }}",
+              "value2": "yes"
+            }
+          ]
+        }
+      },
+      "id": "i2",
+      "name": "IF Access",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        864,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst r = $('Route').item.json;\nconst cmd = r.cmd;\nconst VAULT = 'http://VAULT_API_HOST:8080';\nconst BOT = 'YOUR_BOT_TOKEN';\n\nif (cmd === 'prompt') return [{ json: { endpoint: '/echo', body: { reply: r.reply } } }];\nif (cmd === 'note') {\n  const now = new Date().toISOString().slice(0,19).replace('T',' ');\n  return [{ json: { endpoint: '/save', body: { filename:'note_'+Date.now()+'.md', content:'# Note\\n_Saved: '+now+'_\\n\\n'+r.content+'\\n', folder:'notes' } } }];\n}\nif (cmd === 'upload_tg') return [{ json: { endpoint:'/upload_tg', body:{ file_id:r.file_id, file_name:r.file_name, mime_type:r.mime_type, bot_token:BOT } } }];\nif (cmd === 'gdoc') return [{ json: { endpoint:'/gdoc', body:{ url:r.url } } }];\nif (cmd === 'research') return [{ json: { endpoint:'/research', body:{ topic:r.topic, lang:r.lang } } }];\n\nif (cmd === 'apply') return [{ json: { endpoint:'/cv/adapt', body:{ user_id:r.uid, job_n:r.jobN, bot_token:BOT, cb_id:r.cbId } } }];\nif (cmd === 'send_adapted') return [{ json: { endpoint:'/cv/send_adapted', body:{ user_id:r.uid, chat_id:r.cid, bot_token:BOT, cb_id:r.cbId } } }];\nif (cmd === 'send_email') return [{ json: { endpoint:'/cv/send_email', body:{ user_id:r.uid, job_n:r.jobN||r.job_n, recruiter_email:r.recruiter_email||'', chat_id:r.cid, bot_token:BOT, cb_id:r.cbId||null } } }];\nif (cmd === 'fill') return [{ json: { endpoint:'/apply/fill', body:{ user_id:r.uid, job_n:r.jobN } } }];\n\nif (cmd === 'mark_applied') return [{ json: { endpoint:'/applied', body:{ user_id:r.uid, job_n:r.jobN, status:r.status||'Applied' } } }];\nif (cmd === 'tracker') return [{ json: { endpoint:'/tracker', body:{ user_id:r.uid } } }];\nif (cmd === 'reset_seen') return [{ json: { endpoint:'/echo', body:{ reply:'🔄 Seen companies reset. Next /jobs will show fresh results.', user_id:r.uid, _reset_seen:true } } }];\n\nif (cmd === 'save_email') return [{ json: { endpoint:'/user/email', body:{ user_id:r.uid, email:r.email } } }];\nif (cmd === 'save_cv') return [{ json: { endpoint:'/cv/save', body:{ user_id:r.uid, file_id:r.file_id, file_name:r.file_name, mime_type:r.mime_type, bot_token:BOT, chat_id:r.cid, lang:/[а-яіїєґА-ЯІЇЄҐ]/.test(r.fn||'')?'uk':'en' } } }];\nif (cmd === 'jobs') return [{ json: { endpoint:'/jobs', body:{ query:r.query, lang:r.lang, user_id:r.uid, has_cv:r.has_cv||false } } }];\nif (cmd === 'web') return [{ json: { endpoint:'/web', body:{ url:r.url } } }];\nif (cmd === 'ask') return [{ json: { endpoint:'/ask', body:{ query:r.query } } }];\nif (cmd === 'index') return [{ json: { endpoint:'/index', body:{} } }];\nif (cmd === 'private_save') return [{ json: { endpoint:'/private/save', body:{ password:r.password, content:r.content } } }];\nif (cmd === 'private_list') return [{ json: { endpoint:'/private/list', body:{ password:r.password } } }];\nif (cmd === 'private_read') return [{ json: { endpoint:'/private/read', body:{ password:r.password, n:r.n } } }];\nif (cmd === 'help') return [{ json: { endpoint:'/echo', body: { reply:\n  '📚 Second Brain\\n\\n'+\n  '/cv — upload your CV\\n'+\n  '/jobs — find job postings (20, diverse sources)\\n'+\n  '/fill #N — form fill guide for job N\\n'+\n  '/applied #N — mark job as applied\\n'+\n  '/tracker — view your applications\\n'+\n  '/email — save your email for apply-by-email\\n'+\n  '/research — research a topic\\n'+\n  '/note — save a note\\n'+\n  '/web — save a webpage\\n'+\n  '/ask — search your vault\\n'+\n  '/reset_seen — reset seen companies\\n'+\n  '/index — reindex vault\\n\\n'+\n  '📎 Send PDF, DOCX, XLSX — auto-save\\n'+\n  '🔗 Google Doc/Sheet link — auto-import'\n} } }];\nreturn [{ json: { endpoint:'/echo', body:{ reply:'❓ Unknown command. /help' } } }];\n"
+      },
+      "id": "c1",
+      "name": "Build Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ \"http://VAULT_API_HOST:8080\" + $json.endpoint }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "id": "h1",
+      "name": "Call Vault API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1312,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst r = $('Route').item.json;\nconst cmd = r.cmd;\nconst api = $input.item.json;\n\nif (api.reply !== undefined) {\n  // Handle reset_seen side-effect\n  if (api._reset_seen && r.uid) {\n    // Reset happens via vault-api prefs on next /jobs call - just confirm\n  }\n  return [{ json: { cid: r.cid, text: api.reply } }];\n}\n\nfunction rel(api) {\n  const r2 = api.related || [];\n  return r2.length ? '\\n🔗 Related: ' + r2.map(x => '[['+x+']]').join(', ') : '';\n}\n\nif (cmd === 'note') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Saved to vault'+rel(api) } }];\n}\nif (cmd === 'upload_tg') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ Upload failed: '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ '+api.saved+' saved & indexed'+rel(api) } }];\n}\nif (cmd === 'gdoc') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Google Doc imported'+rel(api) } }];\n}\nif (cmd === 'research') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'🔍 '+api.summary+'\\n\\n📁 Saved: '+api.saved+rel(api) } }];\n}\n\n// apply — show adapted CV preview + ATS score + buttons\nif (cmd === 'apply') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const jobTitle = (api.job_title||'').slice(0,70);\n  const preview = api.adapted_preview || '';\n  const ats = api.ats ? '\\n\\n' + api.ats : '';\n  const hasEmail = !!api.recruiter_email;\n  const jobN = api.job_n;\n  const uid = r.uid;\n  const emailNote = hasEmail ? '\\n📧 Recruiter email found.' : '\\n📧 No recruiter email — enter manually if needed.';\n  const buttons = [\n    [{ text:'✅ Get file', callback_data:'confirm_'+uid+'_'+jobN },\n     { text:'📧 Apply by email', callback_data:'email_'+uid+'_'+jobN }],\n    [{ text:'📋 Fill guide', callback_data:'fill_'+uid+'_'+jobN },\n     { text:'❌ Cancel', callback_data:'cancel_'+uid }]\n  ];\n  return [{ json: { cid:r.cid,\n    text:'✍️ '+jobTitle+'\\n\\n'+preview+ats+emailNote,\n    reply_markup: JSON.stringify({ inline_keyboard: buttons })\n  } }];\n}\n\nif (cmd === 'send_adapted') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Adapted CV sent!\\n\\n💡 Refine if needed, then send to recruiter. Good luck! 🍀' } }];\n}\n\nif (cmd === 'send_email') {\n  if (api.error === 'missing_user_email') return [{ json: { cid:r.cid, text:api.msg } }];\n  if (api.error === 'missing_recruiter_email') {\n    const sd2 = $getWorkflowStaticData('global');\n    if (!sd2.userState) sd2.userState = {};\n    sd2.userState[r.uid] = { cmd:'email_recruiter', jobN:api.job_n };\n    return [{ json: { cid:r.cid, text:api.msg } }];\n  }\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Application sent to '+api.to+'!\\n📧 Reply-to: '+api.reply_to+'\\n\\nGood luck! 🍀' } }];\n}\n\n// fill — form fill guide\nif (cmd === 'fill') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const title = api.job_title ? '📋 Fill guide for: '+api.job_title.slice(0,60) : '📋 Fill guide';\n  const url = api.job_url && api.job_url !== 'N/A' ? '\\n🔗 '+api.job_url : '';\n  return [{ json: { cid:r.cid, text: title+url+'\\n\\n'+api.answers } }];\n}\n\n// mark_applied\nif (cmd === 'mark_applied') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Marked: '+api.title.slice(0,50)+'\\nStatus: '+api.status } }];\n}\n\n// tracker\nif (cmd === 'tracker') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text: api.text } }];\n}\n\nif (cmd === 'save_email') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Email saved: '+api.email+'\\n\\nNow tap 📧 Apply by email on any job.' } }];\n}\nif (cmd === 'save_cv') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ CV upload failed: '+api.error } }];\n  const sd2 = $getWorkflowStaticData('global');\n  if (!sd2.userHasCV) sd2.userHasCV = {};\n  sd2.userHasCV[r.uid] = true;\n  return [{ json: { cid:r.cid, text:'✅ CV saved!\\n\\n/jobs — find vacancies matched to your profile\\n/email — add your email for one-tap apply\\nDaily digest at 09:00 🌅' } }];\n}\n\nif (cmd === 'jobs') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const hasUserCV = !!(($getWorkflowStaticData('global').userHasCV||{})[r.uid]);\n  const cvNote = api.used_cv ? '\\n👤 Matched against your CV' : '';\n\n  let replyMarkup = null;\n  if (hasUserCV) {\n    const count = api.job_count || 20;\n    const rows = [];\n    for (let start = 1; start <= count; start += 5) {\n      const row = [];\n      for (let i = start; i < start+5 && i <= count; i++) {\n        row.push({ text:'#'+i, callback_data:'apply_'+r.uid+'_'+i });\n      }\n      rows.push(row);\n    }\n    rows.push([{ text:'📤 All', callback_data:'apply_'+r.uid+'_all' }]);\n    replyMarkup = JSON.stringify({ inline_keyboard: rows });\n  }\n\n  return [{ json: {\n    cid: r.cid,\n    text: api.preview + cvNote + (hasUserCV ? '\\n\\n✍️ Tap number → adapted CV + ATS score:' : ''),\n    reply_markup: replyMarkup\n  } }];\n}\n\nif (cmd === 'web') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'🌐 Saved: '+api.title+rel(api) } }];\n}\nif (cmd === 'ask') {\n  if (api.answer) {\n    const sources = (api.sources||[]).join(', ');\n    return [{ json: { cid:r.cid, text:api.answer+(sources?'\\n\\n📎 '+sources:'') } }];\n  }\n  return [{ json: { cid:r.cid, text:'🔍 Nothing found.' } }];\n}\nif (cmd === 'index') return [{ json: { cid:r.cid, text:api.ok?'✅ Reindexed!':'❌ '+api.error } }];\nif (cmd === 'private_save') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'🔒 Saved: '+api.saved } }];\n}\nif (cmd === 'private_list') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const lines = (api.files||[]).map(f => f.n+'. '+(f.preview||f.file)).join('\\n');\n  return [{ json: { cid:r.cid, text: lines?'🔒 Private notes:\\n'+lines:'🔒 No private notes yet.' } }];\n}\nif (cmd === 'private_read') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:api.content } }];\n}\nreturn [{ json: { cid:r.cid, text:'✅ Done.' } }];\n"
+      },
+      "id": "c2",
+      "name": "Build Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(Object.assign({ chat_id: $json.cid, text: $json.text }, $json.reply_markup ? { reply_markup: $json.reply_markup } : {})) }}",
+        "options": {}
+      },
+      "id": "h2",
+      "name": "Send Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1744,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: YOUR_OWNER_ID, text: \"\\u26a0\\ufe0f Second Brain — new access request:\\nName: \" + $json.fn + \"\\nUsername: @\" + $json.un + \"\\nID: \" + $json.uid, reply_markup: { inline_keyboard: [[{ text: \"\\u2705 Approve\", callback_data: \"approve_\" + $json.uid }, { text: \"\\u274c Deny\", callback_data: \"deny_\" + $json.uid }]] } }) }}",
+        "options": {}
+      },
+      "id": "h3",
+      "name": "Notify Owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1088,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.cid, text: \"⛔ У вас немає доступу до цього бота. Запит надіслано адміністратору.\" }) }}",
+        "options": {}
+      },
+      "id": "h4",
+      "name": "Access Denied",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1312,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/answerCallbackQuery",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ callback_query_id: $(\"Route\").item.json.cbId, text: $(\"Route\").item.json.action === \"approve\" ? \"✅ Approved\" : \"❌ Denied\", show_alert: false }) }}",
+        "options": {}
+      },
+      "id": "h5",
+      "name": "Answer Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        864,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $(\"Route\").item.json.action }}",
+              "value2": "approve"
+            }
+          ]
+        }
+      },
+      "id": "i3",
+      "name": "IF Approve",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1088,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $(\"Route\").item.json.uid, text: \"✅ Доступ надано! Тепер ти можеш користуватись ботом.\n\n?<питання> — пошук по базі знань\n/note <текст> — зберегти нотатку\n/help — всі команди\" }) }}",
+        "options": {}
+      },
+      "id": "h6",
+      "name": "Notify User Approved",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1312,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: YOUR_OWNER_ID, text: \"✅ Доступ надано. User \" + $(\"Route\").item.json.uid + \" сповіщено.\" }) }}",
+        "options": {}
+      },
+      "id": "h7",
+      "name": "Confirm To Owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $(\"Route\").item.json.uid, text: \"⛔ Запит відхилено.\" }) }}",
+        "options": {}
+      },
+      "id": "h8",
+      "name": "Notify User Denied",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1312,
+        560
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "IF Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Message": {
+      "main": [
+        [
+          {
+            "node": "IF Access",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Access": {
+      "main": [
+        [
+          {
+            "node": "Build Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Request": {
+      "main": [
+        [
+          {
+            "node": "Call Vault API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Vault API": {
+      "main": [
+        [
+          {
+            "node": "Build Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Reply": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Owner": {
+      "main": [
+        [
+          {
+            "node": "Access Denied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Callback": {
+      "main": [
+        [
+          {
+            "node": "IF Approve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Approve": {
+      "main": [
+        [
+          {
+            "node": "Notify User Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify User Denied",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify User Approved": {
+      "main": [
+        [
+          {
+            "node": "Confirm To Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false,
+    "binaryMode": "separate"
+  },
+  "staticData": {
+    "global": {
+      "userState": {
+        "YOUR_OWNER_ID": {
+          "cmd": "jobs"
+        }
+      },
+      "approvedUsers": [
+        YOUR_OWNER_ID,
+        USER_ID_2
+      ],
+      "userHasCV": {
+        "USER_ID_2": true
+      }
+    }
+  },
+  "meta": null,
+  "pinData": {},
+  "versionId": "5ad52b04-be3e-4f33-8a9a-5db19e0c49f0",
+  "activeVersionId": "5ad52b04-be3e-4f33-8a9a-5db19e0c49f0",
+  "versionCounter": 98,
+  "triggerCount": 1,
+  "shared": [
+    {
+      "updatedAt": "2026-04-14T15:29:29.322Z",
+      "createdAt": "2026-04-14T15:29:29.322Z",
+      "role": "workflow:owner",
+      "workflowId": "hlW4jKMn2vEi9M79",
+      "projectId": "E3uR6ZVSX86ebCAv",
+      "project": {
+        "updatedAt": "2026-04-14T09:54:16.844Z",
+        "createdAt": "2026-04-14T09:43:50.566Z",
+        "id": "E3uR6ZVSX86ebCAv",
+        "name": "Kostiantyn Lymarenko <ossygreen@proton.me>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "creatorId": "5bb677d2-9683-46dc-8341-957cb78a317a"
+      }
+    }
+  ],
+  "tags": [],
+  "activeVersion": {
+    "updatedAt": "2026-04-17T15:54:47.325Z",
+    "createdAt": "2026-04-17T15:54:47.325Z",
+    "versionId": "5ad52b04-be3e-4f33-8a9a-5db19e0c49f0",
+    "workflowId": "hlW4jKMn2vEi9M79",
+    "nodes": [
+      {
+        "parameters": {
+          "updates": [
+            "message",
+            "callback_query"
+          ],
+          "additionalFields": {}
+        },
+        "id": "t1",
+        "name": "Telegram Trigger",
+        "type": "n8n-nodes-base.telegramTrigger",
+        "typeVersion": 1.1,
+        "position": [
+          208,
+          304
+        ],
+        "webhookId": "5777b2db-a9ef-487d-90d7-7225b63a2afa",
+        "credentials": {
+          "telegramApi": {
+            "id": "UE8skHzzo6RkfSUg",
+            "name": "Vault Bot"
+          }
+        }
+      },
+      {
+        "parameters": {
+          "jsCode": "\nconst upd = $input.item.json;\nconst sd = $getWorkflowStaticData('global');\nconst OWNER = YOUR_OWNER_ID;\n\nif (upd.callback_query) {\n  const cb = upd.callback_query;\n  const parts = cb.data.split('_');\n  const action = parts[0];\n  const cbUid = parseInt(parts[1]);\n  const cid = cb.message.chat.id;\n  const allowed = sd.approvedUsers || [OWNER];\n\n  if (action === 'approve') {\n    if (!allowed.includes(cbUid)) { allowed.push(cbUid); sd.approvedUsers = allowed; }\n    return [{ json: { type: 'callback', action, uid: cbUid, cbId: cb.id, chatId: cid } }];\n  }\n  if (action === 'apply') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'apply', jobN: parseInt(parts[2]), cbId: cb.id, txt:'apply' } }];\n  }\n  if (action === 'confirm') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'send_adapted', jobN: parseInt(parts[2]), cbId: cb.id, txt:'confirm' } }];\n  }\n  if (action === 'email') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'send_email', jobN: parseInt(parts[2]), cbId: cb.id, txt:'email' } }];\n  }\n  if (action === 'fill') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'fill', jobN: parseInt(parts[2]), cbId: cb.id, txt:'fill' } }];\n  }\n  if (action === 'mark') {\n    // mark_uid_N_Status\n    const jobN = parts[2];\n    const status = parts[3] || 'Applied';\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'mark_applied', jobN, status, txt:'mark' } }];\n  }\n  if (action === 'cancel') {\n    return [{ json: { type: 'message', access: allowed.includes(cbUid)?'yes':'no',\n      uid: cbUid, cid, fn:'', un:'', cmd:'prompt', reply:'❌ Cancelled.', txt:'cancel' } }];\n  }\n  return [{ json: { type: 'callback', action, uid: cbUid, cbId: cb.id, chatId: cid } }];\n}\n\nif (!upd.message) return [{ json: { type: 'skip' } }];\n\nconst m = upd.message;\nconst allowed = sd.approvedUsers || [OWNER];\nconst access = allowed.includes(m.from.id) ? 'yes' : 'no';\nconst uid = m.from.id;\nconst cid = m.chat.id;\nconst fn = m.from.first_name || '';\nconst un = m.from.username || '';\n\nfunction setState(val) {\n  if (!sd.userState) sd.userState = {};\n  sd.userState[uid] = typeof val === 'string' ? { cmd: val } : val;\n}\nfunction clearState() {\n  if (sd.userState && sd.userState[uid]) delete sd.userState[uid];\n}\nfunction getState() {\n  return (sd.userState || {})[uid] || null;\n}\n\nif (m.document) {\n  const doc = m.document;\n  const fname = (doc.file_name || '').toLowerCase();\n  const state = getState();\n  const supported = ['application/pdf',\n    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',\n    'application/msword',\n    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',\n    'application/vnd.ms-excel', 'text/plain'];\n  const isCV = (state && state.cmd === 'cv') || fname.includes('cv') || fname.includes('resume') || fname.includes('\\u0440\\u0435\\u0437\\u044e\\u043c\\u0435');\n  if (isCV) {\n    clearState();\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'save_cv',\n      file_id: doc.file_id, file_name: doc.file_name||'cv.pdf', mime_type: doc.mime_type } }];\n  }\n  if (!supported.includes(doc.mime_type)) {\n    return [{ json: { type:'message', access, uid, cid, fn, un,\n      cmd:'prompt', reply:'⚠️ Unsupported file type. Supported: PDF, DOCX, XLSX, TXT' } }];\n  }\n  clearState();\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'upload_tg',\n    file_id: doc.file_id, file_name: doc.file_name||'document', mime_type: doc.mime_type } }];\n}\n\nif (!m.text) return [{ json: { type: 'skip' } }];\nconst txt = m.text.trim();\n\nconst state = getState();\nif (state && !txt.startsWith('/')) {\n  const cmd = state.cmd;\n  if (cmd === 'note') {\n    clearState();\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'note', content:txt, txt } }];\n  }\n  if (cmd === 'jobs_format') {\n    clearState();\n    const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(txt) ? 'uk' : 'en';\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'jobs', query:txt, lang, uid, has_cv:true, txt } }];\n  }\n  if (cmd === 'jobs') {\n    clearState();\n    const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(txt) ? 'uk' : 'en';\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'jobs', query:txt, lang, uid, has_cv:false, txt } }];\n  }\n  if (cmd === 'research') {\n    clearState();\n    const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(txt) ? 'uk' : 'en';\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'research', topic:txt, lang, txt } }];\n  }\n  if (cmd === 'web') { clearState(); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'web', url:txt, txt } }]; }\n  if (cmd === 'ask') { clearState(); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'ask', query:txt, txt } }]; }\n  if (cmd === 'email_recruiter') {\n    const jobN = state.jobN;\n    clearState();\n    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(txt)) {\n      setState({ cmd: 'email_recruiter', jobN });\n      return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'❌ Invalid email. Try again:' } }];\n    }\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'send_email', recruiter_email:txt, job_n:jobN, txt } }];\n  }\n}\n\nconst gdocMatch = txt.match(/https:\\/\\/docs\\.google\\.com\\/(document|spreadsheets)\\/d\\/([a-zA-Z0-9_-]+)/);\nif (gdocMatch) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'gdoc', url:gdocMatch[0], txt } }];\n\nif (txt.startsWith('/note ') || txt.startsWith('/note\\n'))\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'note', content:txt.slice(6).trim(), txt } }];\nif (txt === '/note') { setState('note'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'📝 Send me your note:' } }]; }\n\nif (txt === '/cv') { setState('cv'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'📄 Send your CV file (PDF or DOCX).' } }]; }\n\nif (txt.startsWith('/jobs ') || txt.startsWith('/jobs\\n')) {\n  const jobQuery = txt.slice(6).trim();\n  const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(jobQuery) ? 'uk' : 'en';\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'jobs', query:jobQuery, lang, uid, has_cv:false, txt } }];\n}\nif (txt === '/jobs') {\n  setState({ cmd: 'jobs_format' });\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'💼 Work format?\\n\\n• remote\\n• hybrid\\n• onsite\\n• any' } }];\n}\n\nif (txt.startsWith('/research ') || txt.startsWith('/research\\n')) {\n  const topic = txt.slice(10).trim();\n  const lang = /[а-яіїєґА-ЯІЇЄҐ]/.test(topic) ? 'uk' : 'en';\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'research', topic, lang, txt } }];\n}\nif (txt === '/research') { setState('research'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'🔍 What topic should I research?' } }]; }\n\nif (txt.startsWith('/web ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'web', url:txt.slice(5).trim(), txt } }];\nif (txt === '/web') { setState('web'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'🌐 Send me the URL to save:' } }]; }\n\nif (txt.startsWith('/ask ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'ask', query:txt.slice(5).trim(), txt } }];\nif (txt === '/ask') { setState('ask'); return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'💬 What would you like to know?' } }]; }\n\nif (txt.startsWith('/email ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'save_email', email:txt.slice(7).trim(), txt } }];\nif (txt === '/email') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'📧 /email your@gmail.com' } }];\n\n// /applied #3 or /applied #3 Interview\nif (txt.startsWith('/applied')) {\n  const parts = txt.slice(8).trim().split(' ');\n  const jobN = (parts[0] || '').replace('#','');\n  const status = parts[1] || 'Applied';\n  if (!jobN) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'Usage: /applied #3\\nor: /applied #3 Interview' } }];\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'mark_applied', jobN, status, txt } }];\n}\n\n// /tracker\nif (txt === '/tracker') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'tracker', txt } }];\n\n// /fill #3 — form fill guide\nif (txt.startsWith('/fill')) {\n  const jobN = txt.slice(5).trim().replace('#','');\n  if (!jobN) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'Usage: /fill #3' } }];\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'fill', jobN, txt } }];\n}\n\n// /reset_seen — clear seen companies for deduplication\nif (txt === '/reset_seen') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'reset_seen', txt } }];\n\nif (txt === '/index') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'index', txt } }];\n\nif (txt.startsWith('/private ') || txt.startsWith('/private\\n')) {\n  const rest = txt.slice(9).trim();\n  if (rest.startsWith('list ')) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'private_list', password:rest.slice(5).trim(), txt } }];\n  if (rest.startsWith('read ')) {\n    const p2 = rest.slice(5).trim().split(' ');\n    return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'private_read', password:p2[0], n:parseInt(p2[1])||1, txt } }];\n  }\n  const ci = rest.indexOf(':');\n  if (ci !== -1) return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'private_save', password:rest.slice(0,ci).trim(), content:rest.slice(ci+1).trim(), txt } }];\n  return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'prompt', reply:'🔒 /private <pw>: <text>' } }];\n}\n\nif (txt === '/start' || txt === '/help') return [{ json: { type:'message', access, uid, cid, fn, un, cmd:'help', txt } }];\n\nreturn [{ json: { type:'message', access, uid, cid, fn, un, cmd:'ask', query:txt, txt } }];\n"
+        },
+        "id": "r1",
+        "name": "Route",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          432,
+          304
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "string": [
+              {
+                "value1": "={{ $json.type }}",
+                "value2": "message"
+              }
+            ]
+          }
+        },
+        "id": "i1",
+        "name": "IF Message",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 1,
+        "position": [
+          640,
+          304
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "string": [
+              {
+                "value1": "={{ $json.access }}",
+                "value2": "yes"
+              }
+            ]
+          }
+        },
+        "id": "i2",
+        "name": "IF Access",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 1,
+        "position": [
+          864,
+          160
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "\nconst r = $('Route').item.json;\nconst cmd = r.cmd;\nconst VAULT = 'http://VAULT_API_HOST:8080';\nconst BOT = 'YOUR_BOT_TOKEN';\n\nif (cmd === 'prompt') return [{ json: { endpoint: '/echo', body: { reply: r.reply } } }];\nif (cmd === 'note') {\n  const now = new Date().toISOString().slice(0,19).replace('T',' ');\n  return [{ json: { endpoint: '/save', body: { filename:'note_'+Date.now()+'.md', content:'# Note\\n_Saved: '+now+'_\\n\\n'+r.content+'\\n', folder:'notes' } } }];\n}\nif (cmd === 'upload_tg') return [{ json: { endpoint:'/upload_tg', body:{ file_id:r.file_id, file_name:r.file_name, mime_type:r.mime_type, bot_token:BOT } } }];\nif (cmd === 'gdoc') return [{ json: { endpoint:'/gdoc', body:{ url:r.url } } }];\nif (cmd === 'research') return [{ json: { endpoint:'/research', body:{ topic:r.topic, lang:r.lang } } }];\n\nif (cmd === 'apply') return [{ json: { endpoint:'/cv/adapt', body:{ user_id:r.uid, job_n:r.jobN, bot_token:BOT, cb_id:r.cbId } } }];\nif (cmd === 'send_adapted') return [{ json: { endpoint:'/cv/send_adapted', body:{ user_id:r.uid, chat_id:r.cid, bot_token:BOT, cb_id:r.cbId } } }];\nif (cmd === 'send_email') return [{ json: { endpoint:'/cv/send_email', body:{ user_id:r.uid, job_n:r.jobN||r.job_n, recruiter_email:r.recruiter_email||'', chat_id:r.cid, bot_token:BOT, cb_id:r.cbId||null } } }];\nif (cmd === 'fill') return [{ json: { endpoint:'/apply/fill', body:{ user_id:r.uid, job_n:r.jobN } } }];\n\nif (cmd === 'mark_applied') return [{ json: { endpoint:'/applied', body:{ user_id:r.uid, job_n:r.jobN, status:r.status||'Applied' } } }];\nif (cmd === 'tracker') return [{ json: { endpoint:'/tracker', body:{ user_id:r.uid } } }];\nif (cmd === 'reset_seen') return [{ json: { endpoint:'/echo', body:{ reply:'🔄 Seen companies reset. Next /jobs will show fresh results.', user_id:r.uid, _reset_seen:true } } }];\n\nif (cmd === 'save_email') return [{ json: { endpoint:'/user/email', body:{ user_id:r.uid, email:r.email } } }];\nif (cmd === 'save_cv') return [{ json: { endpoint:'/cv/save', body:{ user_id:r.uid, file_id:r.file_id, file_name:r.file_name, mime_type:r.mime_type, bot_token:BOT, chat_id:r.cid, lang:/[а-яіїєґА-ЯІЇЄҐ]/.test(r.fn||'')?'uk':'en' } } }];\nif (cmd === 'jobs') return [{ json: { endpoint:'/jobs', body:{ query:r.query, lang:r.lang, user_id:r.uid, has_cv:r.has_cv||false } } }];\nif (cmd === 'web') return [{ json: { endpoint:'/web', body:{ url:r.url } } }];\nif (cmd === 'ask') return [{ json: { endpoint:'/ask', body:{ query:r.query } } }];\nif (cmd === 'index') return [{ json: { endpoint:'/index', body:{} } }];\nif (cmd === 'private_save') return [{ json: { endpoint:'/private/save', body:{ password:r.password, content:r.content } } }];\nif (cmd === 'private_list') return [{ json: { endpoint:'/private/list', body:{ password:r.password } } }];\nif (cmd === 'private_read') return [{ json: { endpoint:'/private/read', body:{ password:r.password, n:r.n } } }];\nif (cmd === 'help') return [{ json: { endpoint:'/echo', body: { reply:\n  '📚 Second Brain\\n\\n'+\n  '/cv — upload your CV\\n'+\n  '/jobs — find job postings (20, diverse sources)\\n'+\n  '/fill #N — form fill guide for job N\\n'+\n  '/applied #N — mark job as applied\\n'+\n  '/tracker — view your applications\\n'+\n  '/email — save your email for apply-by-email\\n'+\n  '/research — research a topic\\n'+\n  '/note — save a note\\n'+\n  '/web — save a webpage\\n'+\n  '/ask — search your vault\\n'+\n  '/reset_seen — reset seen companies\\n'+\n  '/index — reindex vault\\n\\n'+\n  '📎 Send PDF, DOCX, XLSX — auto-save\\n'+\n  '🔗 Google Doc/Sheet link — auto-import'\n} } }];\nreturn [{ json: { endpoint:'/echo', body:{ reply:'❓ Unknown command. /help' } } }];\n"
+        },
+        "id": "c1",
+        "name": "Build Request",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1088,
+          64
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "={{ \"http://VAULT_API_HOST:8080\" + $json.endpoint }}",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify($json.body) }}",
+          "options": {}
+        },
+        "id": "h1",
+        "name": "Call Vault API",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1312,
+          64
+        ]
+      },
+      {
+        "parameters": {
+          "jsCode": "\nconst r = $('Route').item.json;\nconst cmd = r.cmd;\nconst api = $input.item.json;\n\nif (api.reply !== undefined) {\n  // Handle reset_seen side-effect\n  if (api._reset_seen && r.uid) {\n    // Reset happens via vault-api prefs on next /jobs call - just confirm\n  }\n  return [{ json: { cid: r.cid, text: api.reply } }];\n}\n\nfunction rel(api) {\n  const r2 = api.related || [];\n  return r2.length ? '\\n🔗 Related: ' + r2.map(x => '[['+x+']]').join(', ') : '';\n}\n\nif (cmd === 'note') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Saved to vault'+rel(api) } }];\n}\nif (cmd === 'upload_tg') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ Upload failed: '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ '+api.saved+' saved & indexed'+rel(api) } }];\n}\nif (cmd === 'gdoc') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Google Doc imported'+rel(api) } }];\n}\nif (cmd === 'research') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'🔍 '+api.summary+'\\n\\n📁 Saved: '+api.saved+rel(api) } }];\n}\n\n// apply — show adapted CV preview + ATS score + buttons\nif (cmd === 'apply') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const jobTitle = (api.job_title||'').slice(0,70);\n  const preview = api.adapted_preview || '';\n  const ats = api.ats ? '\\n\\n' + api.ats : '';\n  const hasEmail = !!api.recruiter_email;\n  const jobN = api.job_n;\n  const uid = r.uid;\n  const emailNote = hasEmail ? '\\n📧 Recruiter email found.' : '\\n📧 No recruiter email — enter manually if needed.';\n  const buttons = [\n    [{ text:'✅ Get file', callback_data:'confirm_'+uid+'_'+jobN },\n     { text:'📧 Apply by email', callback_data:'email_'+uid+'_'+jobN }],\n    [{ text:'📋 Fill guide', callback_data:'fill_'+uid+'_'+jobN },\n     { text:'❌ Cancel', callback_data:'cancel_'+uid }]\n  ];\n  return [{ json: { cid:r.cid,\n    text:'✍️ '+jobTitle+'\\n\\n'+preview+ats+emailNote,\n    reply_markup: JSON.stringify({ inline_keyboard: buttons })\n  } }];\n}\n\nif (cmd === 'send_adapted') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Adapted CV sent!\\n\\n💡 Refine if needed, then send to recruiter. Good luck! 🍀' } }];\n}\n\nif (cmd === 'send_email') {\n  if (api.error === 'missing_user_email') return [{ json: { cid:r.cid, text:api.msg } }];\n  if (api.error === 'missing_recruiter_email') {\n    const sd2 = $getWorkflowStaticData('global');\n    if (!sd2.userState) sd2.userState = {};\n    sd2.userState[r.uid] = { cmd:'email_recruiter', jobN:api.job_n };\n    return [{ json: { cid:r.cid, text:api.msg } }];\n  }\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Application sent to '+api.to+'!\\n📧 Reply-to: '+api.reply_to+'\\n\\nGood luck! 🍀' } }];\n}\n\n// fill — form fill guide\nif (cmd === 'fill') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const title = api.job_title ? '📋 Fill guide for: '+api.job_title.slice(0,60) : '📋 Fill guide';\n  const url = api.job_url && api.job_url !== 'N/A' ? '\\n🔗 '+api.job_url : '';\n  return [{ json: { cid:r.cid, text: title+url+'\\n\\n'+api.answers } }];\n}\n\n// mark_applied\nif (cmd === 'mark_applied') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Marked: '+api.title.slice(0,50)+'\\nStatus: '+api.status } }];\n}\n\n// tracker\nif (cmd === 'tracker') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text: api.text } }];\n}\n\nif (cmd === 'save_email') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'✅ Email saved: '+api.email+'\\n\\nNow tap 📧 Apply by email on any job.' } }];\n}\nif (cmd === 'save_cv') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ CV upload failed: '+api.error } }];\n  const sd2 = $getWorkflowStaticData('global');\n  if (!sd2.userHasCV) sd2.userHasCV = {};\n  sd2.userHasCV[r.uid] = true;\n  return [{ json: { cid:r.cid, text:'✅ CV saved!\\n\\n/jobs — find vacancies matched to your profile\\n/email — add your email for one-tap apply\\nDaily digest at 09:00 🌅' } }];\n}\n\nif (cmd === 'jobs') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const hasUserCV = !!(($getWorkflowStaticData('global').userHasCV||{})[r.uid]);\n  const cvNote = api.used_cv ? '\\n👤 Matched against your CV' : '';\n\n  let replyMarkup = null;\n  if (hasUserCV) {\n    const count = api.job_count || 20;\n    const rows = [];\n    for (let start = 1; start <= count; start += 5) {\n      const row = [];\n      for (let i = start; i < start+5 && i <= count; i++) {\n        row.push({ text:'#'+i, callback_data:'apply_'+r.uid+'_'+i });\n      }\n      rows.push(row);\n    }\n    rows.push([{ text:'📤 All', callback_data:'apply_'+r.uid+'_all' }]);\n    replyMarkup = JSON.stringify({ inline_keyboard: rows });\n  }\n\n  return [{ json: {\n    cid: r.cid,\n    text: api.preview + cvNote + (hasUserCV ? '\\n\\n✍️ Tap number → adapted CV + ATS score:' : ''),\n    reply_markup: replyMarkup\n  } }];\n}\n\nif (cmd === 'web') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'🌐 Saved: '+api.title+rel(api) } }];\n}\nif (cmd === 'ask') {\n  if (api.answer) {\n    const sources = (api.sources||[]).join(', ');\n    return [{ json: { cid:r.cid, text:api.answer+(sources?'\\n\\n📎 '+sources:'') } }];\n  }\n  return [{ json: { cid:r.cid, text:'🔍 Nothing found.' } }];\n}\nif (cmd === 'index') return [{ json: { cid:r.cid, text:api.ok?'✅ Reindexed!':'❌ '+api.error } }];\nif (cmd === 'private_save') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:'🔒 Saved: '+api.saved } }];\n}\nif (cmd === 'private_list') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  const lines = (api.files||[]).map(f => f.n+'. '+(f.preview||f.file)).join('\\n');\n  return [{ json: { cid:r.cid, text: lines?'🔒 Private notes:\\n'+lines:'🔒 No private notes yet.' } }];\n}\nif (cmd === 'private_read') {\n  if (api.error) return [{ json: { cid:r.cid, text:'❌ '+api.error } }];\n  return [{ json: { cid:r.cid, text:api.content } }];\n}\nreturn [{ json: { cid:r.cid, text:'✅ Done.' } }];\n"
+        },
+        "id": "c2",
+        "name": "Build Reply",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1520,
+          64
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify(Object.assign({ chat_id: $json.cid, text: $json.text }, $json.reply_markup ? { reply_markup: $json.reply_markup } : {})) }}",
+          "options": {}
+        },
+        "id": "h2",
+        "name": "Send Reply",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1744,
+          64
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: YOUR_OWNER_ID, text: \"\\u26a0\\ufe0f Second Brain — new access request:\\nName: \" + $json.fn + \"\\nUsername: @\" + $json.un + \"\\nID: \" + $json.uid, reply_markup: { inline_keyboard: [[{ text: \"\\u2705 Approve\", callback_data: \"approve_\" + $json.uid }, { text: \"\\u274c Deny\", callback_data: \"deny_\" + $json.uid }]] } }) }}",
+          "options": {}
+        },
+        "id": "h3",
+        "name": "Notify Owner",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1088,
+          288
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: $json.cid, text: \"⛔ У вас немає доступу до цього бота. Запит надіслано адміністратору.\" }) }}",
+          "options": {}
+        },
+        "id": "h4",
+        "name": "Access Denied",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1312,
+          224
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/answerCallbackQuery",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ callback_query_id: $(\"Route\").item.json.cbId, text: $(\"Route\").item.json.action === \"approve\" ? \"✅ Approved\" : \"❌ Denied\", show_alert: false }) }}",
+          "options": {}
+        },
+        "id": "h5",
+        "name": "Answer Callback",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          864,
+          464
+        ]
+      },
+      {
+        "parameters": {
+          "conditions": {
+            "string": [
+              {
+                "value1": "={{ $(\"Route\").item.json.action }}",
+                "value2": "approve"
+              }
+            ]
+          }
+        },
+        "id": "i3",
+        "name": "IF Approve",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 1,
+        "position": [
+          1088,
+          464
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: $(\"Route\").item.json.uid, text: \"✅ Доступ надано! Тепер ти можеш користуватись ботом.\n\n?<питання> — пошук по базі знань\n/note <текст> — зберегти нотатку\n/help — всі команди\" }) }}",
+          "options": {}
+        },
+        "id": "h6",
+        "name": "Notify User Approved",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1312,
+          384
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: YOUR_OWNER_ID, text: \"✅ Доступ надано. User \" + $(\"Route\").item.json.uid + \" сповіщено.\" }) }}",
+          "options": {}
+        },
+        "id": "h7",
+        "name": "Confirm To Owner",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1520,
+          384
+        ]
+      },
+      {
+        "parameters": {
+          "method": "POST",
+          "url": "https://api.telegram.org/botYOUR_BOT_TOKEN/sendMessage",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          },
+          "sendBody": true,
+          "specifyBody": "json",
+          "jsonBody": "={{ JSON.stringify({ chat_id: $(\"Route\").item.json.uid, text: \"⛔ Запит відхилено.\" }) }}",
+          "options": {}
+        },
+        "id": "h8",
+        "name": "Notify User Denied",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [
+          1312,
+          560
+        ]
+      }
+    ],
+    "connections": {
+      "Telegram Trigger": {
+        "main": [
+          [
+            {
+              "node": "Route",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Route": {
+        "main": [
+          [
+            {
+              "node": "IF Message",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "IF Message": {
+        "main": [
+          [
+            {
+              "node": "IF Access",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Answer Callback",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "IF Access": {
+        "main": [
+          [
+            {
+              "node": "Build Request",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Notify Owner",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Request": {
+        "main": [
+          [
+            {
+              "node": "Call Vault API",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Call Vault API": {
+        "main": [
+          [
+            {
+              "node": "Build Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Build Reply": {
+        "main": [
+          [
+            {
+              "node": "Send Reply",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify Owner": {
+        "main": [
+          [
+            {
+              "node": "Access Denied",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Answer Callback": {
+        "main": [
+          [
+            {
+              "node": "IF Approve",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "IF Approve": {
+        "main": [
+          [
+            {
+              "node": "Notify User Approved",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Notify User Denied",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Notify User Approved": {
+        "main": [
+          [
+            {
+              "node": "Confirm To Owner",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "authors": "Kostiantyn Lymarenko",
+    "name": null,
+    "description": null,
+    "autosaved": false,
+    "workflowPublishHistory": [
+      {
+        "createdAt": "2026-04-17T15:54:47.570Z",
+        "id": 43,
+        "workflowId": "hlW4jKMn2vEi9M79",
+        "versionId": "5ad52b04-be3e-4f33-8a9a-5db19e0c49f0",
+        "event": "activated",
+        "userId": "5bb677d2-9683-46dc-8341-957cb78a317a"
+      },
+      {
+        "createdAt": "2026-04-17T15:54:47.432Z",
+        "id": 42,
+        "workflowId": "hlW4jKMn2vEi9M79",
+        "versionId": "5ad52b04-be3e-4f33-8a9a-5db19e0c49f0",
+        "event": "deactivated",
+        "userId": "5bb677d2-9683-46dc-8341-957cb78a317a"
+      }
+    ]
+  }
+}
