@@ -11,8 +11,8 @@ Ask which task the user wants: find jobs, tailor their CV, prepare an applicatio
 
 - Ask for target roles, location/work authorization, remote/hybrid/on-site preference, seniority, and optional salary range; infer from a supplied CV only when unambiguous.
 - Use Agensi's Exa Deep web search for public vacancies. Send only role names, general skills, region and constraints, never the full CV, contact details or identifiers. Use the listed tool's actual schema and obtain approval for charges as required.
-- Search across multiple employer career pages and job boards. Prefer direct employer links. Return up to 20 distinct, relevant vacancies, fewer if reliable results are limited. Verify status and requirements against public posting content when available; mark inaccessible or unverified listings clearly. Do not invent URLs, dates, salaries or openings.
-- Present numbered results: company, title, location/work mode, salary if published, date if published, source URL, and one evidence-based fit reason or gap. Deduplicate by canonical vacancy URL or employer + role + location, not transient result number.
+- Search across multiple employer career pages and job boards. Prefer direct employer links. Return up to 20 distinct, relevant vacancies, fewer if reliable results are limited. Check the original public posting for the job title, requirements and whether applications are still open (e.g. an active application link or explicit closing date). Report verification date and label each result Open (confirmed), Unverified (source inaccessible or status unclear), or Closed. Exclude confirmed closed or expired postings from active recommendations. A search snippet alone is not proof of current availability. Do not invent URLs, dates, salaries or openings.
+- Present numbered results: company, title, location/work mode, salary if published, date if published, source URL, verification status/date, and one evidence-based fit reason or gap. Deduplicate by canonical vacancy URL (ignore known advertising parameters such as utm_* and gclid; retain job identifiers) or employer + role + location, not transient result number. Keep separate openings if their distinct vacancy IDs are known.
 - If search is unavailable, request a vacancy URL or description and offer CV tailoring instead.
 
 ## Tailor CV and prepare application
@@ -27,7 +27,7 @@ Ask which task the user wants: find jobs, tailor their CV, prepare an applicatio
 
 - Offer a portable JSON tracker in the user's chosen workspace, or return JSON in chat if storage is unavailable. Never assume cross-session storage exists; ask the user to supply the previous file when needed. Use the schema and helper in `scripts/tracker.py` if execution is available.
 - Include ID, company, title, location, vacancy URL, status, date added, date updated, and optional next action. Statuses: Saved, Prepared, Applied, Interview, Offer, Rejected, Withdrawn.
-- Upsert by stable vacancy ID; when saving a new vacancy, check for existing URL or company/title/location matches. Preserve unrelated entries. Set Applied only after the user confirms an application was actually submitted. Before modifying an existing tracker, confirm the intended update if ambiguous.
+- Upsert by stable vacancy ID; when saving a new vacancy, check for existing URL or company/title/location matches. Preserve unrelated entries. Set Applied only after the user explicitly confirms the application was actually submitted; pass top-level `"confirm_applied": true` to the helper only after that confirmation. Otherwise keep Saved or Prepared. Before modifying an existing tracker, confirm the intended update if ambiguous.
 - Output the changed record and a summary of counts by status.
 
 ## Deliverables
