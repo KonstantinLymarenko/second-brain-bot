@@ -1,13 +1,15 @@
 """Portable application tracker. Read a JSON request on stdin; write JSON on stdout.
-Request: {"records": [], "action": "upsert"|"summary", "record": {...}}
+Request: {"records": [], "action": "upsert"|"summary", "record": {...},
+          "confirm_applied": true} (confirmation only when marking Applied).
 No filesystem, network or third-party dependencies.
 """
 import json
 import sys
 from datetime import date
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 STATUSES = ("Saved", "Prepared", "Applied", "Interview", "Offer", "Rejected", "Withdrawn")
+TRACKING_PARAMS = frozenset(("gclid", "fbclid", "msclkid", "dclid", "gbraid", "wbraid", "mc_cid", "mc_eid", "igshid"))
 
 def canonical_url(value):
     if not value:
@@ -15,7 +17,11 @@ def canonical_url(value):
     p = urlsplit(value.strip())
     if p.scheme not in ("http", "https") or not p.hostname:
         raise ValueError("Vacancy URL must be HTTP(S)")
-    return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"), p.query, ""))
+    # Preserve vacancy identifiers and unfamiliar parameters; only discard known tracking tags.
+    query = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True)
+             if not k.casefold().startswith("utm_") and k.casefold() not in TRACKING_PARAMS]
+    query.sort(key=lambda pair: pair[0])
+    return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"), urlencode(query), ""))
 
 def key(record):
     url = canonical_url(record.get("url", ""))
@@ -38,6 +44,9 @@ def run(request):
                 matches.append(i)
         if len(matches) > 1:
             raise ValueError("Ambiguous matches; resolve duplicate records first")
+        old_status = records[matches[0]].get("status") if matches else None
+        if entry["status"] == "Applied" and old_status != "Applied" and request.get("confirm_applied") is not True:
+            raise ValueError("Explicit user confirmation of submission is required before marking Applied")
         today = date.today().isoformat()
         if matches:
             old = records[matches[0]]
